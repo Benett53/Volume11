@@ -2,6 +2,15 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.4.2 — 2026-12-13
+
+### Fixed
+- Linux: a level changed outside Volume11, such as with the volume slider in
+  Spotify, becomes the saved level of that program instead of being replaced
+  by the old one at the next start or device switch.
+- Linux: moving the slider inside a program during the first 5 seconds after
+  its start no longer snaps back.
+
 ## 0.4.1 — 2026-11-17
 
 ### Security

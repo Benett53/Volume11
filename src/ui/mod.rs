@@ -44,6 +44,45 @@ const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
 /// remembers for the stream; either would otherwise win over the saved one.
 const HOLD_AFTER_START: Duration = Duration::from_secs(5);
 
+/// How many changes are undone during [`HOLD_AFTER_START`]. A program
+/// restoring its own level makes one or two; more than that is somebody
+/// dragging the volume slider inside the program, which must not snap back.
+const HOLD_LIMIT: u8 = 2;
+
+/// How long a level changed outside Volume11 has to stay put before the
+/// configuration is written, so dragging a slider causes one write.
+const ADOPT_DELAY: Duration = Duration::from_secs(1);
+
+/// A level applied to a program that has just started.
+struct Hold {
+    since: Instant,
+    volume: u8,
+    /// `None` if the mute state was left alone.
+    muted: Option<bool>,
+    undone: u8,
+}
+
+impl Hold {
+    fn new(volume: u8, muted: Option<bool>) -> Self {
+        Self {
+            since: Instant::now(),
+            volume,
+            muted,
+            undone: 0,
+        }
+    }
+
+    /// Whether a change to `volume`/`muted` is to be undone.
+    fn undoes(&mut self, volume: u8, muted: bool) -> bool {
+        let same = volume == self.volume && self.muted.is_none_or(|held| held == muted);
+        if same || self.undone >= HOLD_LIMIT || self.since.elapsed() >= HOLD_AFTER_START {
+            return false;
+        }
+        self.undone += 1;
+        true
+    }
+}
+
 /// Edge length of the application icon in a row.
 const ICON_SIZE: f32 = 21.0;
 /// Width of the editable percentage box.
@@ -110,9 +149,11 @@ pub struct VolumeApp {
 
     updater: Updater,
 
-    /// Levels just applied to a starting program, held for
-    /// [`HOLD_AFTER_START`]: key → (applied at, volume, mute if it was set).
-    holds: HashMap<String, (Instant, u8, Option<bool>)>,
+    /// Levels just applied to starting programs, by key.
+    holds: HashMap<String, Hold>,
+    /// When a level changed outside Volume11 was last taken over without
+    /// having been written to disk yet.
+    adopted: Option<Instant>,
 }
 
 impl VolumeApp {
@@ -152,6 +193,7 @@ impl VolumeApp {
             editing: None,
             updater,
             holds: HashMap::new(),
+            adopted: None,
         }
     }
 
@@ -277,6 +319,7 @@ impl VolumeApp {
                         session.volume = volume;
                         session.muted = muted;
                     }
+                    self.adopt(&key, volume);
                 }
                 Event::DeviceChanged { id, name } => {
                     self.set_status(name.clone());
@@ -318,18 +361,76 @@ impl VolumeApp {
             return;
         }
 
-        let (volume, muted) = if let Some(entry) = self.config.get(&self.device_id, key) {
-            (entry.volume, Some(entry.muted))
-        } else if self.config.settings.unknown_app_policy == UnknownAppPolicy::ApplyDefault {
-            (self.config.settings.default_volume, None)
-        } else {
+        let Some((volume, muted)) = self.start_level(key) else {
             return;
         };
 
         self.send_level(key, volume, muted);
-        self.holds
-            .insert(key.to_string(), (Instant::now(), volume, muted));
+        self.holds.insert(key.to_string(), Hold::new(volume, muted));
         self.set_status(format!("{label}: {volume} %"));
+    }
+
+    /// The level a program gets when it starts, if it gets one.
+    fn start_level(&self, key: &str) -> Option<(u8, Option<bool>)> {
+        if let Some(entry) = self.config.get(&self.device_id, key) {
+            Some((entry.volume, Some(entry.muted)))
+        } else if self.config.settings.unknown_app_policy == UnknownAppPolicy::ApplyDefault {
+            Some((self.config.settings.default_volume, None))
+        } else {
+            None
+        }
+    }
+
+    /// Make a level set outside Volume11 the saved one.
+    ///
+    /// On Linux the volume slider inside some programs (Spotify) is the stream
+    /// volume itself. Without this, the next start or device switch would put
+    /// the old level back over what was chosen in the program. Programs that
+    /// Volume11 would not set a level for are left out, and so is the mute
+    /// state, which programs also use for short interruptions.
+    fn adopt(&mut self, key: &str, volume: u8) {
+        if !cfg!(target_os = "linux")
+            || !self.config.settings.auto_apply
+            || self.device_id.is_empty()
+        {
+            return;
+        }
+        let Some((saved, muted)) = self.start_level(key) else {
+            return;
+        };
+        let Some(session) = self
+            .sessions
+            .iter()
+            .find(|s| s.key == key && s.kind == SessionKind::App)
+        else {
+            return;
+        };
+        if saved == volume {
+            return;
+        }
+        self.config.set(
+            &self.device_id,
+            &self.device_name,
+            key,
+            volume,
+            muted.unwrap_or(false),
+            &session.label,
+        );
+        self.adopted = Some(Instant::now());
+    }
+
+    /// Write adopted levels once they have settled.
+    fn save_adopted(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.adopted else {
+            return;
+        };
+        match ADOPT_DELAY.checked_sub(since.elapsed()) {
+            Some(left) if !left.is_zero() => ctx.request_repaint_after(left),
+            _ => {
+                self.adopted = None;
+                self.persist_settings();
+            }
+        }
     }
 
     fn send_level(&self, key: &str, volume: u8, muted: Option<bool>) {
@@ -349,13 +450,14 @@ impl VolumeApp {
     /// within [`HOLD_AFTER_START`]. Returns whether the change was undone.
     fn hold(&mut self, key: &str, volume: u8, muted: bool) -> bool {
         self.holds
-            .retain(|_, (at, _, _)| at.elapsed() < HOLD_AFTER_START);
-        let Some(&(_, held_volume, held_muted)) = self.holds.get(key) else {
+            .retain(|_, hold| hold.since.elapsed() < HOLD_AFTER_START);
+        let Some(hold) = self.holds.get_mut(key) else {
             return false;
         };
-        if volume == held_volume && held_muted.is_none_or(|held| held == muted) {
+        if !hold.undoes(volume, muted) {
             return false;
         }
+        let (held_volume, held_muted) = (hold.volume, hold.muted);
         self.send_level(key, held_volume, held_muted);
         if let Some(session) = self.sessions.iter_mut().find(|s| s.key == key) {
             session.volume = held_volume;
@@ -455,6 +557,7 @@ impl eframe::App for VolumeApp {
 
         self.drain_tray(ctx);
         self.drain_audio();
+        self.save_adopted(ctx);
         self.follow_updater(ctx);
 
         // eframe force-shows the window once, after its first rendered frame.
@@ -1249,4 +1352,31 @@ fn window_is_shown(frame: &eframe::Frame) -> bool {
 /// Size used for the native window.
 pub fn window_size() -> Vec2 {
     Vec2::new(WINDOW_WIDTH, WINDOW_HEIGHT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_restoring_its_own_level_is_undone() {
+        let mut hold = Hold::new(41, Some(false));
+        assert!(!hold.undoes(41, false));
+        assert!(hold.undoes(56, false));
+        assert!(hold.undoes(41, true));
+    }
+
+    #[test]
+    fn dragging_a_slider_inside_the_program_wins() {
+        let mut hold = Hold::new(41, Some(false));
+        let undone = (42..60).filter(|&v| hold.undoes(v, false)).count();
+        assert_eq!(undone, usize::from(HOLD_LIMIT));
+    }
+
+    #[test]
+    fn the_hold_ends() {
+        let mut hold = Hold::new(41, None);
+        hold.since = Instant::now() - HOLD_AFTER_START;
+        assert!(!hold.undoes(56, false));
+    }
 }
