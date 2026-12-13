@@ -27,6 +27,7 @@ png = "0.17"
 resvg = { version = "0.45", default-features = false }
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 x11rb = { version = "0.13", features = ["randr"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [build-dependencies]
 winresource = "0.1.31"

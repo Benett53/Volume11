@@ -8,7 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use volume11::config::Config;
-use volume11::{audio, autostart, config, instance, tray, ui, update};
+use volume11::{alert, audio, autostart, config, instance, tray, ui, update};
 
 /// Renderer configuration, tuned for starting reliably rather than for raw speed.
 ///
@@ -154,8 +154,9 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport,
-        // Reactive mode: no frames are produced while nothing happens.
-        run_and_return: false,
+        // With `false`, eframe answers a failed start by calling `exit(0)`: the
+        // error never gets here and the program just disappears.
+        run_and_return: true,
         event_loop_builder: event_loop_builder(),
         wgpu_options: renderer_options(),
         ..Default::default()
@@ -189,7 +190,17 @@ fn main() -> eframe::Result<()> {
     );
 
     if let Err(error) = &result {
-        eprintln!("volume11: {error}");
+        alert::error(&start_error(error));
+        std::process::exit(1);
     }
     result
+}
+
+/// What to tell the user when the window or the renderer can not be set up.
+fn start_error(error: &eframe::Error) -> String {
+    let mut message = format!("The window could not be created.\n{error}");
+    if cfg!(target_os = "linux") && std::env::var_os("WGPU_BACKEND").is_some() {
+        message.push_str("\nWGPU_BACKEND is set; try again without it.");
+    }
+    message
 }

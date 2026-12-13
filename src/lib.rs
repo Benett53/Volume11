@@ -7,6 +7,8 @@
 //! Platform specific modules keep one public surface: the Linux files live
 //! next to the Windows ones with a `_linux` suffix and are selected here.
 
+#[cfg_attr(target_os = "linux", path = "alert_linux.rs")]
+pub mod alert;
 pub mod audio;
 #[cfg_attr(target_os = "linux", path = "autostart_linux.rs")]
 pub mod autostart;

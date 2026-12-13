@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+- When the window or the graphics output could not be set up, Volume11 ended
+  without any message and with a success exit code. It now shows the error, as a
+  notification on Linux and a message box on Windows, and exits with code 1.
+
 ## 0.4.2 — 2026-12-13
 
 ### Fixed

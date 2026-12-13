@@ -88,7 +88,8 @@ Flags:
 - `--show` opens the mixer immediately
 - `--quit` asks a running copy to save and exit (Linux)
 - `VOLUME11_CONFIG=<path>` for a portable configuration file
-- `WGPU_BACKEND=gl` uses OpenGL instead of Vulkan (Linux)
+- `WGPU_BACKEND=gl` uses OpenGL instead of Vulkan (Linux). This does not work
+  with the proprietary NVIDIA driver, whose OpenGL can not draw to the window
 
 ## Configuration
 
