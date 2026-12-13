@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.4.3 — 2026-12-13
 
 ### Fixed
 - When the window or the graphics output could not be set up, Volume11 ended
