@@ -297,6 +297,7 @@ impl Engine {
                 let _ = self.rebuild_sessions();
                 self.publish_sessions(wake);
             }
+            Command::SetDefaultDevice(_) if !crate::may_change_audio() => {}
             Command::SetDefaultDevice(id) => {
                 // Success needs no reply here: Windows answers with
                 // OnDefaultDeviceChanged, which runs the same switch as a
@@ -314,6 +315,10 @@ impl Engine {
 
     /// The hot path. One hash lookup and one COM call — no re-enumeration.
     fn write_volume(&mut self, key: &str, volume: Option<u8>, muted: Option<bool>) {
+        if !crate::may_change_audio() {
+            return;
+        }
+
         if key == MASTER_KEY {
             unsafe {
                 if let Some(volume) = volume {
@@ -600,7 +605,7 @@ impl Engine {
                     .min_by_key(|entry| entry.pid)
                     .and_then(Entry::level);
 
-                if let Some((scalar, muted)) = level {
+                if let Some((scalar, muted)) = level.filter(|_| crate::may_change_audio()) {
                     unsafe {
                         let _ = volume.SetMasterVolume(scalar, &APP_EVENT_CONTEXT);
                         let _ = volume.SetMute(muted, &APP_EVENT_CONTEXT);

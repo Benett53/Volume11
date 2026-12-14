@@ -124,6 +124,10 @@ fn main() -> eframe::Result<()> {
 
     // An autostart entry written by a copy that has since moved would start a
     // file that no longer exists. Repoint it before reading its state.
+    if !volume11::may_change_audio() {
+        eprintln!("volume11: debug build, levels are read only (VOLUME11_REAL_AUDIO=1 to write)");
+    }
+
     autostart::repair();
 
     // The registry is the source of truth for autostart: the user may have removed

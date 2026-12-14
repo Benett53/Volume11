@@ -51,7 +51,7 @@ struct VolumeTray {
 
 impl ksni::Tray for VolumeTray {
     fn id(&self) -> String {
-        "volume11".into()
+        crate::APP_ID.into()
     }
 
     fn title(&self) -> String {

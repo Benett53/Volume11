@@ -31,7 +31,7 @@ fn socket_path() -> PathBuf {
         Ok(path) if !path.trim().is_empty() => format!("-{:x}", fnv(path.as_bytes())),
         _ => String::new(),
     };
-    dir.join(format!("volume11{suffix}.sock"))
+    dir.join(format!("{}{suffix}.sock", crate::APP_ID))
 }
 
 fn fnv(bytes: &[u8]) -> u64 {

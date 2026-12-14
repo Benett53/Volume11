@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+- Debug and test builds use their own names (`volume11-dev`) for configuration,
+  running-instance slot and autostart, do not update themselves, and only read
+  volumes unless `VOLUME11_REAL_AUDIO=1` is set. Release builds are unchanged.
+
 ## 0.4.3 — 2026-12-13
 
 ### Fixed

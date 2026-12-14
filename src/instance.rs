@@ -14,10 +14,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 /// Named per user, not per machine: two people on the same PC each get their own.
+#[cfg(not(any(debug_assertions, test)))]
 const MUTEX_NAME: windows::core::PCWSTR = w!("Local\\Volume11.SingleInstance");
+#[cfg(any(debug_assertions, test))]
+const MUTEX_NAME: windows::core::PCWSTR = w!("Local\\Volume11-dev.SingleInstance");
 
 /// Broadcast by a second start, handled by the running instance.
+#[cfg(not(any(debug_assertions, test)))]
 pub const SHOW_MESSAGE_NAME: windows::core::PCWSTR = w!("Volume11.ShowWindow");
+#[cfg(any(debug_assertions, test))]
+pub const SHOW_MESSAGE_NAME: windows::core::PCWSTR = w!("Volume11-dev.ShowWindow");
 
 /// Broadcast by the installer before it replaces or removes the executable.
 ///
@@ -25,7 +31,10 @@ pub const SHOW_MESSAGE_NAME: windows::core::PCWSTR = w!("Volume11.ShowWindow");
 /// installer asks it to quit first, which also gives it the chance to save its
 /// configuration. This is a separate message from the show request so nothing
 /// else can shut the application down by accident.
+#[cfg(not(any(debug_assertions, test)))]
 pub const QUIT_MESSAGE_NAME: windows::core::PCWSTR = w!("Volume11.QuitNow");
+#[cfg(any(debug_assertions, test))]
+pub const QUIT_MESSAGE_NAME: windows::core::PCWSTR = w!("Volume11-dev.QuitNow");
 
 /// Holds the mutex for as long as this process runs.
 pub struct Guard(HANDLE);

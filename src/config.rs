@@ -256,7 +256,7 @@ pub fn config_path() -> PathBuf {
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."));
 
-        base.join("Volume11").join("config.json")
+        base.join(crate::APP_NAME).join("config.json")
     }
 
     // `$XDG_CONFIG_HOME/volume11`, normally `~/.config/volume11`.
@@ -268,7 +268,7 @@ pub fn config_path() -> PathBuf {
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
             .unwrap_or_else(|| PathBuf::from("."));
 
-        base.join("volume11").join("config.json")
+        base.join(crate::APP_ID).join("config.json")
     }
 }
 

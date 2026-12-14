@@ -7,7 +7,11 @@
 
 use std::path::PathBuf;
 
-const FILE_NAME: &str = "volume11.desktop";
+const FILE_NAME: &str = if crate::DEV_BUILD {
+    "volume11-dev.desktop"
+} else {
+    "volume11.desktop"
+};
 
 fn autostart_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")

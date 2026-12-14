@@ -21,3 +21,25 @@ pub mod pngutil;
 pub mod tray;
 pub mod ui;
 pub mod update;
+
+/// Debug and test builds go by their own names and leave real levels alone,
+/// so they never change anything belonging to the installed copy.
+pub const DEV_BUILD: bool = cfg!(any(debug_assertions, test));
+/// Name of files and sockets.
+pub const APP_ID: &str = if DEV_BUILD {
+    "volume11-dev"
+} else {
+    "volume11"
+};
+/// Name of folders and registry values on Windows.
+pub const APP_NAME: &str = if DEV_BUILD {
+    "Volume11-dev"
+} else {
+    "Volume11"
+};
+
+/// Whether volumes, mute states and the default device may be changed. A debug
+/// build only reads them unless `VOLUME11_REAL_AUDIO=1` asks otherwise.
+pub fn may_change_audio() -> bool {
+    !DEV_BUILD || std::env::var("VOLUME11_REAL_AUDIO").is_ok_and(|value| value == "1")
+}

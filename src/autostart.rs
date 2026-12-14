@@ -24,7 +24,10 @@ use windows::core::{HSTRING, PCWSTR, w};
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const APPROVED_KEY: PCWSTR =
     w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+#[cfg(not(any(debug_assertions, test)))]
 const VALUE_NAME: PCWSTR = w!("Volume11");
+#[cfg(any(debug_assertions, test))]
+const VALUE_NAME: PCWSTR = w!("Volume11-dev");
 
 /// Status byte layout used by Task Manager. Bit 0 set means "disabled"; the
 /// remaining bytes hold the time the entry was switched off.

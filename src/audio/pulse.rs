@@ -577,6 +577,7 @@ impl Engine {
                     .collect();
                 self.publish_sessions(wake);
             }
+            Command::SetDefaultDevice(_) if !crate::may_change_audio() => {}
             Command::SetDefaultDevice(name) => {
                 // The server answers with a change event, which runs the same
                 // switch as a change made in the system settings.
@@ -611,6 +612,9 @@ impl Engine {
             }
             let (name, channels) = (sink.name.clone(), sink.channels);
             self.master_written.record(volume, muted);
+            if !crate::may_change_audio() {
+                return;
+            }
 
             self.mainloop.lock();
             let mut introspect = self.context.introspect();
@@ -640,7 +644,7 @@ impl Engine {
             })
             .collect();
 
-        if targets.is_empty() {
+        if targets.is_empty() || !crate::may_change_audio() {
             return;
         }
 

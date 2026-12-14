@@ -378,6 +378,11 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Download the right file for this copy, check it, and hand over to it.
 fn download_and_install(release: &Release, progress: impl Fn(u64, Option<u64>)) -> Result<()> {
+    // A release put in place of a debug build would take over the installed
+    // copy's names.
+    if crate::DEV_BUILD {
+        return Err("debug builds do not update themselves".into());
+    }
     let plan = plan()?;
     let asset = release
         .asset(plan.asset)
