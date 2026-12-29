@@ -24,7 +24,23 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(oled_black: bool, accent: Color32) -> Self {
+    pub fn new(oled_black: bool, light: bool, accent: Color32) -> Self {
+        if light {
+            // Darken the rendered accent only. Keep the saved swatch unchanged.
+            let shade = |v: u8| (f32::from(v) * 0.48) as u8;
+            return Self {
+                background: Color32::WHITE,
+                surface: Color32::from_black_alpha(12),
+                surface_hover: Color32::from_black_alpha(24),
+                border: Color32::from_gray(180),
+                text: Color32::from_rgb(25, 26, 30),
+                text_dim: Color32::from_rgb(78, 83, 94),
+                accent: Color32::from_rgb(shade(accent.r()), shade(accent.g()), shade(accent.b())),
+                track: Color32::from_black_alpha(46),
+                danger: Color32::from_rgb(166, 28, 40),
+            };
+        }
+
         let background = if oled_black {
             Color32::BLACK
         } else {
@@ -33,13 +49,13 @@ impl Palette {
 
         Self {
             background,
-            surface: Color32::from_rgba_unmultiplied(255, 255, 255, 8),
+            surface: Color32::from_rgba_unmultiplied(255, 255, 255, 14),
             surface_hover: Color32::from_rgba_unmultiplied(255, 255, 255, 18),
-            border: Color32::from_rgb(0x24, 0x24, 0x28),
+            border: Color32::from_rgb(0x40, 0x40, 0x46),
             text: Color32::from_rgb(0xEC, 0xEC, 0xEF),
-            text_dim: Color32::from_rgb(0x8A, 0x8A, 0x95),
+            text_dim: Color32::from_rgb(0xBB, 0xBD, 0xC5),
             accent,
-            track: Color32::from_rgba_unmultiplied(255, 255, 255, 26),
+            track: Color32::from_rgba_unmultiplied(255, 255, 255, 43),
             danger: Color32::from_rgb(0xFF, 0x6B, 0x6B),
         }
     }
@@ -93,7 +109,11 @@ pub const ACCENT_CHOICES: &[(&str, &str)] = &[
 /// Apply the palette to egui's own widget styling, so built-in widgets
 /// (scrollbar, tooltips, checkboxes) match the custom ones.
 pub fn apply(ctx: &egui::Context, palette: &Palette) {
-    let mut visuals = Visuals::dark();
+    let mut visuals = if palette.background == Color32::WHITE {
+        Visuals::light()
+    } else {
+        Visuals::dark()
+    };
 
     visuals.override_text_color = Some(palette.text);
     visuals.panel_fill = palette.background;
@@ -134,8 +154,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, palette.text);
     visuals.widgets.active.corner_radius = ROW_CORNER;
 
-    // Applied to both the light and dark style slots: the window is always dark,
-    // so following the system theme would only produce an unreadable flash.
+    // Keep the selected appearance independent of system theme changes.
     ctx.all_styles_mut(|style| {
         style.visuals = visuals.clone();
         style.spacing.item_spacing = egui::vec2(7.0, 8.0);
@@ -173,11 +192,27 @@ mod tests {
 
     #[test]
     fn oled_background_is_true_black() {
-        let palette = Palette::new(true, Color32::WHITE);
+        let palette = Palette::new(true, false, Color32::WHITE);
         assert_eq!(palette.background, Color32::BLACK);
         assert_ne!(
-            Palette::new(false, Color32::WHITE).background,
+            Palette::new(false, false, Color32::WHITE).background,
             Color32::BLACK
         );
+    }
+
+    #[test]
+    fn light_mode_keeps_all_accents_visible() {
+        for (_, hex) in ACCENT_CHOICES {
+            let palette = Palette::new(false, true, parse_accent(hex));
+            assert_eq!(palette.background, Color32::WHITE);
+            assert!(
+                palette
+                    .accent
+                    .r()
+                    .max(palette.accent.g())
+                    .max(palette.accent.b())
+                    < 128
+            );
+        }
     }
 }

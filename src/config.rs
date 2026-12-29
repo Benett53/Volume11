@@ -48,6 +48,7 @@ pub struct Settings {
     pub accent: String,
     /// Pure black background for OLED panels.
     pub oled_black: bool,
+    pub light_mode: bool,
     /// Ask GitHub for a newer release at most once a day.
     pub check_updates: bool,
     /// Unix time of the last successful update check.
@@ -64,6 +65,7 @@ impl Default for Settings {
             start_with_windows: false,
             accent: "#9AA3AD".to_string(),
             oled_black: true,
+            light_mode: false,
             check_updates: true,
             last_update_check: 0,
         }
@@ -196,27 +198,54 @@ impl Config {
         true
     }
 
-    pub fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return Self::default();
-        };
-
-        // Notepad and PowerShell's `Out-File -Encoding utf8` both prepend a byte
-        // order mark, which serde_json rejects as a syntax error. Editing the
-        // file by hand must not silently cost the user their settings.
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-
-        match serde_json::from_str::<Config>(text) {
-            Ok(config) => config,
-            Err(error) => {
-                // A corrupt file must not cost the user their whole setup silently,
-                // so keep a copy next to it before starting over.
-                let backup = path.with_extension("json.broken");
-                let _ = std::fs::rename(path, &backup);
-                eprintln!("config unreadable ({error}), moved to {}", backup.display());
-                Self::default()
+    pub fn load(path: &Path) -> std::io::Result<Self> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => {
+                return Ok(Self::default());
             }
+            Err(error) => return Err(error),
+        };
+        // Accept files saved with a UTF-8 byte order mark.
+        serde_json::from_str(text.trim_start_matches('\u{feff}'))
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+
+    /// Merge saved levels without changing live audio or removing unrelated entries.
+    pub fn copy_levels(
+        &mut self,
+        source: &str,
+        target: &str,
+        label: &str,
+        overwrite: bool,
+        include_master: bool,
+    ) -> usize {
+        if source == target || target.is_empty() {
+            return 0;
         }
+        let Some(from) = self.devices.get(source) else {
+            return 0;
+        };
+        let changes: Vec<_> = from
+            .apps
+            .iter()
+            .filter(|(key, value)| {
+                (include_master || key.as_str() != crate::audio::MASTER_KEY)
+                    && (if overwrite {
+                        self.device(target).and_then(|d| d.apps.get(*key)) != Some(*value)
+                    } else {
+                        self.get(target, key).is_none()
+                    })
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        let count = changes.len();
+        if count > 0 {
+            let device = self.devices.entry(target.to_owned()).or_default();
+            device.label = label.to_owned();
+            device.apps.extend(changes);
+        }
+        count
     }
 
     /// Write via a temporary file and rename, so a crash mid-write cannot leave
@@ -382,7 +411,7 @@ mod tests {
         )
         .unwrap();
 
-        let loaded = Config::load(&path);
+        let loaded = Config::load(&path).unwrap();
         assert_eq!(loaded.settings.default_volume, 35);
         // A tolerated file must not be moved aside as broken.
         assert!(!path.with_extension("json.broken").exists());
@@ -413,9 +442,45 @@ mod tests {
         config.set(SPEAKERS, "Speakers", "vlc.exe", 30, false, "VLC");
         config.save(&path).unwrap();
 
-        let loaded = Config::load(&path);
+        let loaded = Config::load(&path).unwrap();
         assert_eq!(loaded, config);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_missing_file_starts_with_defaults() {
+        let dir = std::env::temp_dir().join(format!("volume11-load-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        assert_eq!(Config::load(&path).unwrap(), Config::default());
+        assert!(Config::load(&dir).is_err());
+        for bytes in [b"{".as_slice(), &[255]] {
+            std::fs::write(&path, bytes).unwrap();
+            assert!(Config::load(&path).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copy_respects_existing_levels_and_master_choice() {
+        let mut c = Config::default();
+        for key in ["a", "b", "@master"] {
+            c.set(HEADSET, "Headset", key, 25, true, key);
+        }
+        c.set(SPEAKERS, "Speakers", "a", 50, false, "A");
+        c.set(SPEAKERS, "Speakers", "c", 60, false, "C");
+        assert_eq!(
+            c.copy_levels(HEADSET, SPEAKERS, "Speakers", false, false),
+            1
+        );
+        assert!(c.get(SPEAKERS, "b").unwrap().muted);
+        assert!(c.get(SPEAKERS, "@master").is_none());
+        assert_eq!(c.get(SPEAKERS, "a").unwrap().volume, 50);
+        assert_eq!(c.copy_levels(HEADSET, SPEAKERS, "Speakers", true, true), 2);
+        assert_eq!(c.get(SPEAKERS, "a").unwrap().volume, 25);
+        assert_eq!(c.get(SPEAKERS, "c").unwrap().volume, 60);
+        assert_eq!(c.copy_levels(HEADSET, HEADSET, "", true, true), 0);
     }
 }

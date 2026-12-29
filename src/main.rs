@@ -120,7 +120,13 @@ fn main() -> eframe::Result<()> {
     };
 
     let config_path = config::config_path();
-    let mut loaded = Config::load(&config_path);
+    let mut loaded = Config::load(&config_path).unwrap_or_else(|error| {
+        alert::error(&format!(
+            "Cannot load {}. The file was left unchanged.\n{error}",
+            config_path.display()
+        ));
+        std::process::exit(1)
+    });
 
     // An autostart entry written by a copy that has since moved would start a
     // file that no longer exists. Repoint it before reading its state.

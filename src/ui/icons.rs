@@ -26,7 +26,7 @@ pub enum Icon {
 /// Side of the design grid.
 const GRID: f32 = 16.0;
 /// Fraction of the button the icon occupies.
-const SCALE: f32 = 0.66;
+const SCALE: f32 = 0.72;
 
 struct Canvas {
     origin: Pos2,

@@ -2,12 +2,25 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.5.0 — 2026-12-29
+
+### Added
+- Copy saved levels from another output device. Replacing matching entries
+  and copying master volume are optional.
+- Light theme alongside dark and true black.
 
 ### Changed
+- Increased contrast for controls and labels. Volume fields show percentages.
 - Debug and test builds use their own names (`volume11-dev`) for configuration,
   running-instance slot and autostart, do not update themselves, and only read
   volumes unless `VOLUME11_REAL_AUDIO=1` is set. Release builds are unchanged.
+
+### Fixed
+- Switching outputs clears temporary volume overrides from the previous device.
+- An unreadable or malformed configuration now stops startup with an error
+  and stays untouched.
+- Linux: Apply and device changes now use saved Windows executable names
+  when a native level is missing.
 
 ## 0.4.3 — 2026-12-13
 

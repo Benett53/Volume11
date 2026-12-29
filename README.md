@@ -21,7 +21,7 @@ playing. New programs can start at a fixed default level instead.
 - Follows the default output device when it is changed elsewhere
 - Event driven, no polling
 - Application icons read from the executables
-- True-black theme, seven accents
+- Light, dark and true-black themes with seven accents
 - Autostart, switchable from Task Manager or the desktop's autostart settings
 - Closing the window keeps it running in the tray
 - One instance at a time
@@ -73,10 +73,15 @@ hide its window and reopen it at a chosen spot, which a tray mixer needs.
 | Switch output device | Click the device name |
 | Save current levels | Save button |
 | Apply saved levels | Apply button |
+| Copy saved levels | Settings → Saved → Copy from device… |
 | Move the window | Drag the empty part of the header |
 | Keep it on top | Pin button |
 | Hide | `Esc`, ✕, or Alt+F4 |
 | Quit | Tray menu → Quit |
+
+Copying adds missing levels to the current output. Overwriting matching
+entries and including the master volume are optional. Use Apply to send
+the copied levels to running programs.
 
 Closing only hides. On Windows the window opens at the bottom right of the
 primary monitor, above the taskbar, whatever its resolution or scaling. On
@@ -106,7 +111,8 @@ on Linux:
     "always_on_top": false,
     "start_with_windows": false,
     "accent": "#9AA3AD",
-    "oled_black": true
+    "oled_black": true,
+    "light_mode": false
   },
   "devices": {
     "{0.0.0.00000000}.{2e3dc39e-…}": {
@@ -138,7 +144,7 @@ why it stays listed under Startup. If the entry points at a copy that has been
 deleted, the next start repoints it. On Linux it is
 `~/.config/autostart/volume11.desktop`.
 
-Written atomically. An unreadable file is moved to `config.json.broken`.
+Written atomically. If the configuration cannot be read or parsed, startup stops and the file stays untouched.
 
 ## Network
 

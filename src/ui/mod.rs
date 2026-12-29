@@ -108,7 +108,15 @@ enum View {
     Settings,
 }
 
+#[derive(Default)]
+struct CopyOptions {
+    source: String,
+    overwrite: bool,
+    master: bool,
+}
+
 pub struct VolumeApp {
+    copy_options: Option<CopyOptions>,
     audio: AudioHandle,
     tray: crossbeam_channel::Receiver<TrayMessage>,
 
@@ -167,11 +175,13 @@ impl VolumeApp {
     ) -> Self {
         let palette = Palette::new(
             config.settings.oled_black,
+            config.settings.light_mode,
             parse_accent(&config.settings.accent),
         );
         theme::apply(&cc.egui_ctx, &palette);
 
         Self {
+            copy_options: None,
             audio,
             tray,
             config,
@@ -206,6 +216,7 @@ impl VolumeApp {
     fn refresh_palette(&mut self, ctx: &egui::Context) {
         self.palette = Palette::new(
             self.config.settings.oled_black,
+            self.config.settings.light_mode,
             parse_accent(&self.config.settings.accent),
         );
         theme::apply(ctx, &self.palette);
@@ -322,6 +333,9 @@ impl VolumeApp {
                     self.adopt(&key, volume);
                 }
                 Event::DeviceChanged { id, name } => {
+                    // Start levels belong to the previous output.
+                    self.holds.clear();
+                    self.copy_options = None;
                     self.set_status(name.clone());
                     self.device_name = name;
                     self.device_id = id;
@@ -888,7 +902,7 @@ impl VolumeApp {
                     }
 
                     let label =
-                        ui.label(RichText::new(&title).size(14.5).color(if session.muted {
+                        ui.label(RichText::new(&title).size(15.0).color(if session.muted {
                             palette.text_dim
                         } else {
                             palette.text
@@ -1073,12 +1087,22 @@ impl VolumeApp {
                 ui.add_space(8.0);
                 self.section(ui, "Appearance");
 
-                changed |= ui
-                    .checkbox(
-                        &mut self.config.settings.oled_black,
-                        RichText::new("True black").size(14.0),
-                    )
-                    .changed();
+                ui.horizontal(|ui| {
+                    let settings = &mut self.config.settings;
+                    for (label, light, black) in [
+                        ("Light", true, false),
+                        ("Dark", false, false),
+                        ("True black", false, true),
+                    ] {
+                        let selected =
+                            settings.light_mode == light && (light || settings.oled_black == black);
+                        if chip_button(ui, label, selected, &self.palette).clicked() {
+                            settings.light_mode = light;
+                            settings.oled_black = black;
+                            changed = true;
+                        }
+                    }
+                });
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -1131,7 +1155,27 @@ impl VolumeApp {
                     .map(|entry| entry.apps.clone())
                     .unwrap_or_default();
 
-                self.section(ui, format!("Saved ({})", saved.len()));
+                ui.horizontal(|ui| {
+                    self.section(ui, format!("Saved ({})", saved.len()));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !self.device_id.is_empty()
+                            && self.config.devices.keys().any(|id| id != &self.device_id)
+                            && chip_button(
+                                ui,
+                                "Copy from device…",
+                                self.copy_options.is_some(),
+                                &self.palette,
+                            )
+                            .clicked()
+                        {
+                            self.copy_options = if self.copy_options.is_some() {
+                                None
+                            } else {
+                                Some(CopyOptions::default())
+                            };
+                        }
+                    });
+                });
                 if !self.device_name.is_empty() {
                     ui.add(
                         egui::Label::new(
@@ -1143,6 +1187,9 @@ impl VolumeApp {
                     );
                 }
 
+                if self.copy_options.is_some() {
+                    self.copy_panel(ui);
+                }
                 let mut remove: Option<String> = None;
                 let entries: Vec<(String, String, u8, bool)> = saved
                     .iter()
@@ -1187,9 +1234,9 @@ impl VolumeApp {
 
                             ui.label(
                                 RichText::new(if muted {
-                                    "stumm".to_string()
+                                    "Muted".to_string()
                                 } else {
-                                    format!("{volume} %")
+                                    format!("{volume}%")
                                 })
                                 .size(13.0)
                                 .family(egui::FontFamily::Monospace)
@@ -1209,6 +1256,61 @@ impl VolumeApp {
                     self.persist_settings();
                 }
             });
+    }
+
+    fn copy_panel(&mut self, ui: &mut egui::Ui) {
+        let Some(options) = &mut self.copy_options else {
+            return;
+        };
+        for (id, device) in &self.config.devices {
+            if id == &self.device_id {
+                continue;
+            }
+            let label = if device.label.is_empty() {
+                id
+            } else {
+                &device.label
+            };
+            if ui
+                .add(egui::Button::selectable(options.source == *id, label).truncate())
+                .on_hover_text(id)
+                .clicked()
+            {
+                options.source.clone_from(id);
+            }
+        }
+        ui.checkbox(&mut options.overwrite, "Overwrite matching levels");
+        ui.checkbox(&mut options.master, "Include master volume");
+        let (copy, cancel) = ui
+            .horizontal(|ui| {
+                let copy = ui
+                    .add_enabled(!options.source.is_empty(), egui::Button::new("Copy"))
+                    .clicked();
+                (copy, ui.button("Cancel").clicked())
+            })
+            .inner;
+        if cancel {
+            self.copy_options = None;
+        } else if copy {
+            let mut next = self.config.clone();
+            let count = next.copy_levels(
+                &options.source,
+                &self.device_id,
+                &self.device_name,
+                options.overwrite,
+                options.master,
+            );
+            if count == 0 {
+                self.set_status("No changes");
+            } else if let Err(error) = next.save(&self.config_path) {
+                self.set_status(format!("Error: {error}"));
+                return;
+            } else {
+                self.config = next;
+                self.set_status(format!("{count} copied"));
+            }
+            self.copy_options = None;
+        }
     }
 
     /// Version, update state and the button that acts on it. Returns whether a
@@ -1290,9 +1392,9 @@ impl VolumeApp {
         ui.add_space(2.0);
         ui.label(
             RichText::new(title.into().to_uppercase())
-                .size(11.5)
+                .size(12.5)
                 .color(self.palette.text_dim)
-                .font(FontId::proportional(11.5)),
+                .font(FontId::proportional(12.5)),
         );
         ui.add_space(3.0);
     }

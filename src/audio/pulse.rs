@@ -563,7 +563,7 @@ impl Engine {
             Command::SetVolume { key, volume } => self.write(&key, Some(volume), None),
             Command::SetMute { key, muted } => self.write(&key, None, Some(muted)),
             Command::ApplyAll(entries) => {
-                for (key, volume, muted) in entries {
+                for (key, volume, muted) in with_native_aliases(entries) {
                     self.write(&key, Some(volume), Some(muted));
                 }
                 self.publish_sessions(wake);
@@ -873,8 +873,36 @@ impl Engine {
     }
 }
 
+// A Windows entry can target both Wine and a native program. An explicit
+// native level always wins, just as it does in Config::get at stream start.
+fn with_native_aliases(mut entries: Vec<(String, u8, bool)>) -> Vec<(String, u8, bool)> {
+    let aliases: Vec<_> = entries
+        .iter()
+        .filter_map(|(key, volume, muted)| {
+            let native = key.strip_suffix(".exe")?;
+            (!entries.iter().any(|(name, _, _)| name == native))
+                .then(|| (native.to_owned(), *volume, *muted))
+        })
+        .collect();
+    entries.extend(aliases);
+    entries
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bulk_apply_keeps_wine_and_prefers_native_levels() {
+        let levels = super::with_native_aliases(vec![
+            ("a.exe".into(), 20, true),
+            ("b.exe".into(), 30, true),
+            ("b".into(), 40, false),
+        ]);
+        assert_eq!(levels.len(), 4);
+        assert!(levels.contains(&("a".into(), 20, true)));
+        assert!(levels.contains(&("a.exe".into(), 20, true)));
+        assert!(levels.contains(&("b".into(), 40, false)));
+    }
+
     use super::*;
 
     #[test]

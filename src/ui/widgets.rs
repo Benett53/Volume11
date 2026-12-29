@@ -203,7 +203,14 @@ pub fn colour_swatch(ui: &mut Ui, colour: Color32, active: bool, palette: &Palet
             painter.circle_stroke(
                 rect.center(),
                 12.0,
-                Stroke::new(1.5, if active { colour } else { palette.text_dim }),
+                Stroke::new(
+                    1.5,
+                    if active {
+                        palette.accent
+                    } else {
+                        palette.text_dim
+                    },
+                ),
             );
         }
     }
@@ -230,7 +237,7 @@ pub fn number_field(
 ) -> Option<u8> {
     let mut buffer = match editing {
         Some((editing_key, text)) if editing_key == key => text.clone(),
-        _ => value.to_string(),
+        _ => format!("{value}%"),
     };
 
     let response = ui.add_sized(
@@ -301,9 +308,16 @@ pub fn device_selector(
             painter.rect_filled(rect, ROW_CORNER, palette.surface_hover);
         }
 
+        icons::draw(
+            painter,
+            Rect::from_min_size(pos2(rect.left(), rect.top()), Vec2::splat(height)),
+            Icon::Speaker,
+            palette.text_dim,
+            palette.background,
+        );
         let chevron_space = if switchable { 22.0 } else { 0.0 };
         let text_rect = Rect::from_min_max(
-            pos2(rect.left() + 6.0, rect.top()),
+            pos2(rect.left() + 30.0, rect.top()),
             pos2(rect.right() - chevron_space, rect.bottom()),
         );
 
@@ -315,7 +329,7 @@ pub fn device_selector(
 
         let galley = painter.layout(
             name.to_string(),
-            FontId::proportional(12.5),
+            FontId::proportional(14.0),
             colour,
             f32::INFINITY,
         );
